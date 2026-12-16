@@ -70,18 +70,47 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 .selection-panel.final-result .selection-pref{color:#fef08a}
 .selection-panel.final-result .selection-city{color:#fff}
 @media(prefers-reduced-motion:reduce){.selection-panel.flash-result,.pref.selected.flash-tile,.city.selected.flash-tile{animation:none!important}}
+
+/* Theme switch: preserve the original dark theme */
+#themeToggle{background:#334155;color:#fff;border:1px solid #64748b;width:auto;display:inline-block;margin:8px auto;padding:10px 20px}
+html{color-scheme:dark}html[data-theme="light"]{color-scheme:light}
+html[data-theme="light"] body{background:linear-gradient(135deg,#f0f9ff,#f8fafc);color:#172033}
+html[data-theme="light"] .title,html[data-theme="light"] .card h3,html[data-theme="light"] a{color:#075985}
+html[data-theme="light"] .card{background:#fff;border-color:#cbd5e1}
+html[data-theme="light"] :is(.pref,.city,.visited-pref,.saved-item,.food-item,.visited-city-item){background:#eaf2fa;border-color:#b6c8da;color:#172033}
+html[data-theme="light"] .saved-item:hover{background:#dbeafe}
+html[data-theme="light"] :is(.active,.selected,.visited-pref.done){color:white}
+html[data-theme="light"] .small-text{color:#475569}
+html[data-theme="light"] .type-badge{background:#dbeafe;color:#1e3a8a}
+html[data-theme="light"] .progress-bar{background:#cbd5e1}
+html[data-theme="light"] .cost-table :is(th,td){border-color:#cbd5e1}
+html[data-theme="light"] .cost-ok{color:#166534}html[data-theme="light"] .cost-ng{color:#b91c1c}html[data-theme="light"] .cost-warn{color:#854d0e}
+html[data-theme="light"] :is(input:not([type=checkbox]),select){background:white;color:#172033;border:1px solid #94a3b8}
+html[data-theme="light"] .selection-panel{background:#fff;border-color:#0284c7;box-shadow:0 4px 16px #64748b33}
+html[data-theme="light"] .selection-label{color:#075985}html[data-theme="light"] .selection-pref{color:#172033}html[data-theme="light"] .selection-city{color:#854d0e}html[data-theme="light"] .selection-status{color:#475569}
+html[data-theme="light"] .selection-panel.final-result{background:#fff7d6;border-color:#ca8a04}
+html[data-theme="light"] .selection-panel.final-result .selection-pref,html[data-theme="light"] .selection-panel.final-result .selection-city{color:#713f12}
+@keyframes lightDestinationFlash{0%,100%{background:#fff7d6;box-shadow:0 0 0 2px #ca8a04}50%{background:#fde68a;box-shadow:0 0 0 5px #eab308,0 0 20px #eab30666}}
+html[data-theme="light"] .selection-panel.flash-result{animation-name:lightDestinationFlash;border-color:#ca8a04}
+html[data-theme="light"] #themeToggle{background:#fff;color:#172033;border-color:#94a3b8}
+
+#realAIOutput p{margin:.45em 0;line-height:1.7}#realAIOutput h4{font-size:1.1em;margin:1.1em 0 .4em;border-bottom:1px solid currentColor;padding-bottom:.3em}#realAIOutput .ai-bullet{padding-left:1em}#realAIOutput .ai-table-wrap{overflow-x:auto;margin:.8em 0}#realAIOutput table{border-collapse:collapse;width:100%;font-size:.95em}#realAIOutput th,#realAIOutput td{border:1px solid #888;padding:.5em;text-align:left}
 </style>
 </head>
 <body>
 <div class="container">
 <h1 class="title">🎡 AI旅ルーレット</h1>
 <p>47都道府県から旅行先を決めるWebアプリ</p>
+<button type="button" id="themeToggle" aria-pressed="false">☀️ ライトモードに切替</button>
 
+<p id="resumeStatus" class="small-text" role="status">入力条件と抽選結果を自動保存します。</p>
+<button type="button" id="resetSession">前回の設定・抽選結果をリセット</button>
 <p>旅行日</p>
 <input type="date" id="travelDate">
 
 <p>予算 任意</p>
 <input type="number" id="budget" placeholder="例：30000">
+<label for="tripDuration">旅行日数（日）</label><input id="tripDuration" type="number" min="1" step="1" value="1" inputmode="numeric" required><p class="small-text">1日＝日帰り、3日＝2泊3日。日数を自由に入力できます。</p>
 
 <p>出発地 任意</p>
 <select id="startPref">
@@ -312,6 +341,9 @@ function weatherText(code){
   return"くもり";
 }
 
+function tripDays(value){if(value==='day')return 1;if(value==='overnight')return 2;const n=Number(value);return Number.isSafeInteger(n)&&n>=1?n:1;}
+function durationLabel(value){const n=tripDays(value);return n===1?'日帰り':`${n-1}泊${n}日`;}
+function weatherSummary(w,date,days){const rows=(w.daily||[]).filter(r=>r.offset<days);return rows.length?rows.map(r=>`${r.date} ${r.weather} 最高${r.maxTemp}℃ 最低${r.minTemp}℃ 降水量${r.rain}mm`).join('\n')+(rows.length<days?'\n予報範囲外の日は不明':''):`${date}: ${w.weather}（以降の日は予報不明）`;}
 async function getWeather(lat,lon,date,signal){
   // 日付を固定して要求せず、16日間の予報から選択する。
   const url=`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Asia%2FTokyo&forecast_days=16`;
@@ -327,8 +359,9 @@ async function getWeather(lat,lon,date,signal){
   const i=daily.time.indexOf(date);
   if(i<0)throw new Error("指定日は予報対象期間外です（最大16日先まで）");
   const weatherCode=daily.weather_code?.[i];
+  const rows=daily.time.slice(i).map((d,k)=>({date:d,offset:k,weather:daily.weather_code?.[i+k]==null?'情報なし':weatherText(daily.weather_code[i+k]),maxTemp:daily.temperature_2m_max?.[i+k]??'-',minTemp:daily.temperature_2m_min?.[i+k]??'-',rain:daily.precipitation_sum?.[i+k]??'-'}));
   return{
-    weather:weatherCode==null?"情報なし":weatherText(weatherCode),
+    daily:rows,weather:weatherCode==null?"情報なし":weatherText(weatherCode),
     maxTemp:daily.temperature_2m_max?.[i] ?? "-",
     minTemp:daily.temperature_2m_min?.[i] ?? "-",
     rain:daily.precipitation_sum?.[i] ?? "-"
@@ -754,6 +787,7 @@ function spinPrefRoulette(){
       document.getElementById("pref-"+selectedPref).classList.remove("active");
       document.getElementById("pref-"+selectedPref).classList.add("selected");
       document.getElementById("prefSelect").value=selectedPref;
+      persistSession();
       createCityRoulette();
       flashSelectedDestination(selectedPref,"",false);
       playRouletteFinish();
@@ -905,227 +939,20 @@ function getTravelTypeInfo(){
  const t=types[key]||types.standard;
  return {name:t[0],point:t[1],morning:t[2],afternoon:t[3],night:t[4],item:t[5]};
 }
-function calculateTripCost(pref){
- const start=document.getElementById('startPref')?.value||'';
- const budgetRaw=document.getElementById('budget')?.value||'';
- const budget=budgetRaw===''?null:Number(budgetRaw);
- const samePref=start===pref && !!start;
- // 実際の運賃・宿泊料金ではなく参考用の概算
- const roundTrip=!start?8000:(samePref?2000:12000);
- const hotelCost=8000,foodCost=4500,sightseeingCost=2500;
- const total=roundTrip+hotelCost+foodCost+sightseeingCost;
- const budgetJudge=budget===null?'予算未設定':(total<=budget?'予算内の目安':'予算を超える目安');
- return {startPref:start||'未指定',method:'公共交通機関（概算）',roundTrip,hotelCost,foodCost,sightseeingCost,total,budgetJudge};
-}
-function createCostHtml(cost){
- const yen=n=>Number(n||0).toLocaleString()+'円';
- return `<p>出発地：${cost.startPref} / 交通手段：${cost.method}</p>
- <table class="cost-table"><tr><th>項目</th><th>概算</th></tr>
- <tr><td>往復交通費</td><td>${yen(cost.roundTrip)}</td></tr>
- <tr><td>宿泊費</td><td>${yen(cost.hotelCost)}</td></tr>
- <tr><td>食費</td><td>${yen(cost.foodCost)}</td></tr>
- <tr><td>観光費</td><td>${yen(cost.sightseeingCost)}</td></tr>
- <tr><th>合計</th><th>${yen(cost.total)}</th></tr></table>
- <p>${cost.budgetJudge}</p><p class="small-text">※料金は参考用の仮の概算です。実際の交通費・宿泊費ではありません。</p>`;
-}
-
-function createAIPlan(pref,city,date,weather,foods,cost){
-  const budgetInput=document.getElementById("budget").value;
-  const budget=budgetInput===""?null:Number(budgetInput);
-  const seasonInfo=getSeasonInfo(date);
-  const typeInfo=getTravelTypeInfo();
-
-  let budgetAdvice="";
-  if(budget===null){
-    budgetAdvice="予算指定なしのため、観光・グルメ・休憩をバランスよく入れた標準プランです。";
-  }else if(budget<=10000){
-    budgetAdvice="1万円以内なので、無料観光地・食べ歩き・日帰り中心の節約プランがおすすめです。";
-  }else if(budget<=30000){
-    budgetAdvice="3万円以内なので、観光とご当地グルメをしっかり楽しめる標準プランです。";
-  }else if(budget<=50000){
-    budgetAdvice="5万円以内なので、宿泊や少し贅沢な食事も視野に入れられるプランです。";
-  }else{
-    budgetAdvice="5万円以上なので、宿泊・高級グルメ・体験型観光を入れた贅沢旅行プランがおすすめです。";
-  }
-
-  let weatherAdvice="";
-  if(weather.weather.includes("雨")||Number(weather.rain)>0){
-    weatherAdvice="雨や降水の可能性があるため、屋内施設やカフェ休憩を多めにするのがおすすめです。";
-  }else{
-    weatherAdvice="屋外観光を中心に、写真撮影や散策を楽しみやすいプランです。";
-  }
-
-  return `
-🤖 AIおすすめ旅行プラン
-
-📍旅行先：${pref} ${city}
-💰予算：${budget===null?"指定なし":budget+"円"}
-👤旅行タイプ：${typeInfo.name}
-${typeInfo.name.includes("ペット") ? "🐾 注意：ペット同伴可否・頭数・犬種・追加料金・交通機関の条件を事前確認してください。旅費目安にペット追加料金は含みません。\n" : ""}🌸季節：${seasonInfo.season}
-☀ 天気：${weather.weather}
-🌡 最高気温：${weather.maxTemp}℃
-🌡 最低気温：${weather.minTemp}℃
-☔ 降水量：${weather.rain}mm
-💴旅費目安：${cost.total.toLocaleString()}円
-
-━━━━━━━━━━━━━━━━━━
-👤 旅行タイプ別おすすめ
-━━━━━━━━━━━━━━━━━━
-${typeInfo.point}
-
-━━━━━━━━━━━━━━━━━━
-🌸 季節ごとのおすすめ
-━━━━━━━━━━━━━━━━━━
-おすすめ：${seasonInfo.recommend}
-
-季節アドバイス：
-${seasonInfo.advice}
-
-━━━━━━━━━━━━━━━━━━
-🍜 おすすめグルメ
-━━━━━━━━━━━━━━━━━━
-1. ${foods[0][0]}　人気度：${foods[0][2]}
-${foods[0][1]}
-
-2. ${foods[1][0]}　人気度：${foods[1][2]}
-${foods[1][1]}
-
-3. ${foods[2][0]}　人気度：${foods[2][2]}
-${foods[2][1]}
-
-━━━━━━━━━━━━━━━━━━
-💴 旅費シミュレーター
-━━━━━━━━━━━━━━━━━━
-出発地：${cost.startPref}
-交通手段：${cost.method}
-往復交通費：${cost.roundTrip.toLocaleString()}円
-宿泊費：${cost.hotelCost.toLocaleString()}円
-食費：${cost.foodCost.toLocaleString()}円
-観光費：${cost.sightseeingCost.toLocaleString()}円
-合計：${cost.total.toLocaleString()}円
-判定：${cost.budgetJudge}
-
-━━━━━━━━━━━━━━━━━━
-💰 予算アドバイス
-━━━━━━━━━━━━━━━━━━
-${budgetAdvice}
-
-━━━━━━━━━━━━━━━━━━
-🕘 午前
-━━━━━━━━━━━━━━━━━━
-09:00　${city}周辺へ到着
-10:00　${typeInfo.morning}
-
-━━━━━━━━━━━━━━━━━━
-🍴 昼
-━━━━━━━━━━━━━━━━━━
-12:00　${typeInfo.name.includes("ペット") ? "ペット同伴可能な飲食店を確認して昼食（候補のご当地グルメ："+foods[0][0]+"）" : foods[0][0]+"を楽しむ"}
-
-━━━━━━━━━━━━━━━━━━
-🚶 午後
-━━━━━━━━━━━━━━━━━━
-14:00　${typeInfo.afternoon}
-15:30　${typeInfo.name.includes("ペット") ? "ペットの水分補給・休憩（暑い日は地面の温度にも注意）" : "カフェ休憩・お土産探し"}
-16:30　夕方の景色を楽しむ
-
-━━━━━━━━━━━━━━━━━━
-🌙 夜
-━━━━━━━━━━━━━━━━━━
-18:00　${typeInfo.night}
-20:00　帰宅またはホテルへ
-
-━━━━━━━━━━━━━━━━━━
-🤖 天気アドバイス
-━━━━━━━━━━━━━━━━━━
-${weatherAdvice}
-
-🎒 持ち物
-・スマホ充電器
-・歩きやすい靴
-・飲み物
-・現金少し
-・モバイルバッテリー
-・${typeInfo.item}
-`;
-}
-
-// プランはすぐ表示し、天気が取得できたら天気とプランだけ更新する。
 let currentTripRequest=0;
 async function showResult(pref,city,date){
-  const requestId=++currentTripRequest;
-  const result=document.getElementById("result");
-  const data=travelData[pref];
-  const weather={weather:"取得中...",maxTemp:"-",minTemp:"-",rain:"-"};
-  result.style.display="block";
-  result.innerHTML="<p>旅行プランを準備しています...</p>";
-  try{
-    const seasonInfo=getSeasonInfo(date);
-    const typeInfo=getTravelTypeInfo();
-    const foods=data.foods;
-    const cost=calculateTripCost(pref);
-    const budget=document.getElementById("budget").value||"指定なし";
-    const tripData={
-      pref,city,date,budget,weather,seasonInfo,typeInfo,foods,cost,
-      aiPlan:createAIPlan(pref,city,date,weather,foods,cost),
-      savedAt:new Date().toLocaleDateString()
-    };
-    try { displayTrip(tripData,true); }
-    catch (renderError) {
-      console.error('詳細カードの表示エラー:',renderError);
-      result.innerHTML=`<h2>🎯 ${pref} ${city}</h2><div class="card"><h3>☀ 天気予報</h3><div id="weatherResult">天気を取得中...</div></div><div class="card"><h3>🤖 おすすめ旅行プラン</h3><pre class="ai-plan" id="aiPlanResult"></pre></div>`;
-      document.getElementById('aiPlanResult').textContent=tripData.aiPlan;
-    }
-    // ブラウザが先にAIプランを描画できるよう非同期で天気を取得
-    await new Promise(resolve=>setTimeout(resolve,0));
-    let latestWeather;
-    try{
-      latestWeather=await getWeatherWithTimeout(data.lat,data.lon,date);
-    }catch(error){
-      console.warn("天気予報:",error);
-      latestWeather={
-        weather:/予報対象期間外/.test(error.message) ? "予報対象期間外（旅行日が近づいてから確認）" : "取得失敗："+error.message,
-        maxTemp:"-",minTemp:"-",rain:"-"
-      };
-    }
-    if(requestId!==currentTripRequest)return;
-    tripData.weather=latestWeather;
-    tripData.aiPlan=createAIPlan(pref,city,date,latestWeather,foods,cost);
-    // 結果の再描画を避け、スクロール位置と保存ボタンを維持する
-    const weatherBox=document.getElementById("weatherResult");
-    if(weatherBox){
-      weatherBox.innerHTML=`<p>日付：${date}</p>
-        <p>天気：${latestWeather.weather}</p>
-        <p>最高気温：${latestWeather.maxTemp}℃</p>
-        <p>最低気温：${latestWeather.minTemp}℃</p>
-        <p>降水量：${latestWeather.rain}mm</p>`;
-    }
-    const planBox=document.getElementById("aiPlanResult");
-    if(planBox) planBox.textContent=tripData.aiPlan;
-    // 保存・共有時に最新の天気情報を使う
-    const saveButton=document.getElementById("saveCurrentTrip");
-    if(saveButton)saveButton.onclick=()=>saveTrip(tripData);
-  }catch(error){
-    console.error("旅行プラン表示エラー:",error);
-    const fallback=`🤖 おすすめ旅行プラン\n📍 ${pref} ${city}\n📅 ${date}\n09:00 到着・周辺散策\n12:00 ご当地グルメ\n14:00 観光・街歩き\n18:00 夕食・帰路`; 
-    result.innerHTML=`<div class="card"><h3>☀ 天気予報</h3><p>天気情報を取得できませんでした。</p></div><div class="card"><h3>🤖 おすすめ旅行プラン</h3><pre class="ai-plan"></pre></div>`;
-    result.querySelector('.ai-plan').textContent=fallback;
-  }
+ const requestId=++currentTripRequest;
+ const data=travelData[pref];
+ const trip={pref,city,date,budget:document.getElementById('budget').value||'指定なし',startPref:document.getElementById('startPref').value||'未指定',duration:String(tripDays(document.getElementById('tripDuration').value)),weather:{weather:'取得中...',maxTemp:'-',minTemp:'-',rain:'-'},seasonInfo:getSeasonInfo(date),typeInfo:getTravelTypeInfo(),foods:data.foods,savedAt:new Date().toLocaleDateString()};
+ rememberTrip(trip,true); displayTrip(trip,true);
+ try{trip.weather=await getWeatherWithTimeout(data.lat,data.lon,date);}catch(e){trip.weather={weather:'取得不可',maxTemp:'-',minTemp:'-',rain:'-'};}
+ if(requestId!==currentTripRequest||!document.getElementById('generateRealAI'))return;
+ rememberTrip(trip,false);displayTrip(trip,true,false);
+ document.getElementById('generateRealAI').click();
 }
 
 function createShareText(trip){
-  let costText = "";
-  if(trip.cost){
-    costText =
-`💴旅費目安
-出発地：${trip.cost.startPref}
-交通手段：${trip.cost.method}
-往復交通費：${trip.cost.roundTrip.toLocaleString()}円
-宿泊費：${trip.cost.hotelCost.toLocaleString()}円
-食費：${trip.cost.foodCost.toLocaleString()}円
-観光費：${trip.cost.sightseeingCost.toLocaleString()}円
-合計：${trip.cost.total.toLocaleString()}円
-判定：${trip.cost.budgetJudge}`;
-  }
+  const costText = trip.realAI?.text ? (trip.realAI.source||'Gemini')+'による旅行プラン・旅費推定\n'+trip.realAI.text : '未生成';
 
   let foodText = "";
   if(trip.foods){
@@ -1139,7 +966,7 @@ function createShareText(trip){
   return `🎡AI旅ルーレット結果
 
 📍旅行先：${trip.pref} ${trip.city}
-📅旅行日：${trip.date}
+📅旅行日：${trip.date}（${durationLabel(trip.duration)}）
 💰予算：${trip.budget}
 👤旅行タイプ：${trip.typeInfo ? trip.typeInfo.name : "標準プラン"}
 🌸季節：${trip.seasonInfo ? trip.seasonInfo.season : "未設定"}
@@ -1258,29 +1085,24 @@ function displayTrip(trip,showSaveButton,shouldScroll=true){
   </div>
 
   <div class="card">
-    <h3>💴 旅費シミュレーター</h3>
-    ${trip.cost ? createCostHtml(trip.cost) : "<p>旅費データがありません。</p>"}
-  </div>
-
-  <div class="card">
     <h3>☀ 天気予報</h3>
     <p class="small-text">出発日が今日から16日以内の場合に予報を取得します。天気は都道府県の代表地点の予報です。</p>
     <div id="weatherResult">
-    <p>日付：${trip.date}</p>
+    <p>日付：${trip.date}（${durationLabel(trip.duration)}）</p>
     <p>天気：${trip.weather.weather}</p>
     <p>最高気温：${trip.weather.maxTemp}℃</p>
     <p>最低気温：${trip.weather.minTemp}℃</p>
-    <p>降水量：${trip.weather.rain}mm</p>
+    <p>降水量：${trip.weather.rain}mm</p><pre style="white-space:pre-wrap">${weatherSummary(trip.weather,trip.date,tripDays(trip.duration))}</pre>
     </div>
   </div>
 
   <div class="card">
-    <h3>🤖 おすすめ旅行プラン</h3>
-    <p class="small-text">旅行タイプ・予算・季節に基づく自動作成プランです（外部の生成AIは使用していません）。</p>
-    <div class="ai-plan" id="aiPlanResult">${trip.aiPlan}</div>
+    <h3>🤖 生成AIによる旅行プラン・旅費推定</h3>
+    <p class="small-text">AIが地域・日付・予算に応じて提案します。料金は実際の予約価格ではなく推定値です。旅行日数に応じて全日程と旅費を提案します。</p>
+    <label for="aiDuration">旅行日数（日）</label><input id="aiDuration" type="number" min="1" step="1" value="1" inputmode="numeric" required><p class="small-text">1日＝日帰り、3日＝2泊3日。日数を自由に入力できます。</p>
+    <button id="generateRealAI" type="button">旅行プランを再生成</button>
+    <p id="realAIStatus" role="status">旅行プランの生成待ち</p><div class="ai-plan" id="realAIOutput" style="overflow-wrap:anywhere"></div>
   </div>
-
-
   <div class="card">
     <h3>📤 結果を共有</h3>
     <p>LINE・メール・スマホの共有機能で旅行結果を送れます。</p>
@@ -1292,6 +1114,7 @@ function displayTrip(trip,showSaveButton,shouldScroll=true){
 
   const saveButton=document.getElementById("saveCurrentTrip");
   if(saveButton)saveButton.onclick=()=>saveTrip(trip);
+  setupRealAI(trip,showSaveButton);
   if(shouldScroll) result.scrollIntoView({behavior:"smooth"});
 }
 
@@ -1332,7 +1155,7 @@ function showSavedTrips(){
       予算：${trip.budget}<br>
       季節：${trip.seasonInfo.season}<br>
       タイプ：${trip.typeInfo ? trip.typeInfo.name : "標準プラン"}<br>
-      旅費目安：${trip.cost ? trip.cost.total.toLocaleString()+"円" : "未計算"}<br>
+      旅費目安：${trip.realAI ? "旅行プランを表示" : "未生成"}<br>
       保存日：${trip.savedAt}<br>
       <button class="delete-btn" onclick="event.stopPropagation();deleteTrip(${index})">削除</button>
     </div>
@@ -1367,6 +1190,113 @@ createPrefSelect();
 try{updateVisitedUI();}catch(e){console.warn('訪問履歴:',e);}
 try{updateVisitedCityUI();}catch(e){console.warn('市町村履歴:',e);}
 try{showSavedTrips();}catch(e){console.warn('保存履歴:',e);}
+
+const sessionKey='aiTravelSessionV1';
+const sessionFields=['tripDuration','travelDate','budget','startPref','travelType','prefSelect','excludeVisited','excludeVisitedCities','rouletteSound'];
+let lastAutoTrip=null;
+function persistSession(){
+ const fields={};
+ for(const id of sessionFields){const el=document.getElementById(id);fields[id]=el.type==='checkbox'?el.checked:el.value;}
+ try{localStorage.setItem(sessionKey,JSON.stringify({fields,trip:lastAutoTrip}));document.getElementById('resumeStatus').textContent='✓ 前回の設定・抽選結果を自動保存しました';}
+ catch(e){document.getElementById('resumeStatus').textContent='自動保存できません。ブラウザの保存設定を確認してください。';}
+}
+function rememberTrip(trip,pending){
+ lastAutoTrip=JSON.parse(JSON.stringify(trip));
+ if(pending)lastAutoTrip.weather={weather:'取得途中で保存（再抽選で更新）',maxTemp:'-',minTemp:'-',rain:'-'};
+ persistSession();
+}
+function restoreSession(){
+ try{
+ const state=JSON.parse(localStorage.getItem(sessionKey)||'null');if(!state)return;
+ for(const id of sessionFields){const el=document.getElementById(id),v=state.fields?.[id];if(el.type==='checkbox'){if(typeof v==='boolean')el.checked=v;}else if(typeof v==='string'){if(id==='tripDuration'){el.value=tripDays(v);continue;}if(el.tagName!=='SELECT'||Array.from(el.options).some(o=>o.value===v))el.value=v;}}
+ createCityRoulette();
+ const t=state.trip;
+ if(t&&prefectures.includes(t.pref)&&travelData[t.pref].cities.includes(t.city)&&Array.isArray(t.foods)&&t.seasonInfo&&t.weather){
+ lastAutoTrip=t;displayTrip(t,true,false);
+ if(document.getElementById('prefSelect').value===t.pref){
+ document.getElementById('pref-'+t.pref)?.classList.add('selected','flash-tile');
+ document.getElementById('city-'+t.city)?.classList.add('selected','flash-tile');
+ document.getElementById('selectionPanel').classList.add('final-result','flash-result');
+ updateSelection(t.pref,t.city,'前回の抽選結果を復元しました');
+ }
+ }
+ document.getElementById('resumeStatus').textContent='✓ 前回の設定を復元しました（旅行結果は保存時点の情報）';
+ }catch(e){console.warn('復元:',e);}
+}
+
+// 公開した Worker の URL を設定する。APIキーはここに書かない。
+
+const AI_ENDPOINT = "https://ai-travel-roulette.23984589.workers.dev";
+function renderAIPlan(output, raw){
+ output.replaceChildren();
+ const lines=String(raw||'').replace(/<br\s*\/?\s*>/gi,'\n').replace(/\r\n?/g,'\n').split('\n');
+ function inline(el, text){
+  text=text.replace(/（[＊*]）|\([＊*]\)/g,'※').replace(/＃/g,'#').replace(/＊/g,'*');
+  for(const part of text.split(/(\*\*[^*]+\*\*|__[^_]+__)/g)){
+   if(/^(\*\*|__)/.test(part)){const b=document.createElement('strong');b.textContent=part.slice(2,-2);el.append(b);}
+   else el.append(document.createTextNode(part.replace(/[*#]/g,'')));
+  }
+ }
+ function cells(line){return line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(x=>x.trim());}
+ function separator(line){return line.includes('|')&&cells(line).every(x=>/^:?-{3,}:?$/.test(x));}
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i].trim();if(!line||/^[-*_]{3,}$/.test(line)||/^```/.test(line))continue;
+  if(line.includes('|')&&i+1<lines.length&&separator(lines[i+1])){
+   const wrap=document.createElement('div');wrap.className='ai-table-wrap';const table=document.createElement('table');wrap.append(table);output.append(wrap);
+   const addRow=(text,tag)=>{const row=table.insertRow();for(const cell of cells(text)){const el=document.createElement(tag);inline(el,cell);row.append(el);}};
+   addRow(line,'th');i++;while(i+1<lines.length&&lines[i+1].includes('|')&&lines[i+1].trim()){i++;addRow(lines[i],'td');}continue;
+  }
+  const heading=line.match(/^[#＃]{1,6}\s*(.+)$/);const bullet=line.match(/^[-+*＊]\s+(.+)$/);
+  const el=document.createElement(heading?'h4':'p');if(bullet)el.className='ai-bullet';inline(el,heading?heading[1]:bullet?'• '+bullet[1]:line.replace(/\|/g,'　'));output.append(el);
+ }
+}
+
+function setupRealAI(trip,showSaveButton){
+ const button=document.getElementById('generateRealAI'), status=document.getElementById('realAIStatus'), output=document.getElementById('realAIOutput'), duration=document.getElementById('aiDuration');
+ if(!button)return;
+ duration.value=tripDays(trip.duration);
+ if(trip.realAI){renderAIPlan(output,trip.realAI.text);duration.value=tripDays(trip.realAI.duration);status.textContent='保存済み：'+(trip.realAI.source||'Gemini')+'（'+trip.realAI.created+'）';}
+ button.onclick=async()=>{
+  if(!AI_ENDPOINT){status.textContent='AI接続先が未設定です。設定ガイドに従って接続してください。';return;}
+  if(!duration.reportValidity()||!Number.isSafeInteger(Number(duration.value))){return;}
+  button.disabled=true;status.textContent='クラウドAIで旅行プラン・旅費を生成中…';
+  const chosen=String(tripDays(duration.value));duration.disabled=true;
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),120000);
+  const travelPrompt = `旅行先：${trip.pref} ${trip.city}\n出発地：${trip.startPref || trip.cost?.startPref || '未指定'}\n旅行日：${trip.date}\n期間：${durationLabel(chosen)}（${tripDays(chosen)}日間、${tripDays(chosen)-1}泊）\n予算：${trip.budget}（指定があれば円）\n旅行タイプ：${trip.typeInfo?.name || '標準'}\n人数：未指定のため大人1人あたりで試算\n天気：${weatherSummary(trip.weather,trip.date,tripDays(chosen))}\n指定された全日数について日別に（長期の場合は簡潔に）具体的な観光地、時間別日程、移動経路、食事、往復交通費・現地交通費・宿泊費・食費・観光費の内訳と合計、予算との差額を日本語で提案してください。出発地未指定なら往復交通費は別途とし、宿泊費は指定泊数分、食費は指定日数分を計算し、日帰りなら宿泊費は0円。予報のない日は天気を推測しないこと。見出しや箇条書きにMarkdown記号（#、*、|）やHTMLタグを使わず、日別見出しと改行で読みやすく記述してください。料金は実売価格ではなく推定範囲と明記し、営業・ペット同伴条件など未確認事項は確認を促してください。`;
+  try{
+   const response=await fetch(AI_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:travelPrompt}),signal:controller.signal});
+   const data=await response.json();
+   if(!response.ok||typeof data.text!=='string'||!data.text.trim())throw new Error(data.error||'AI通信に失敗しました');
+   if(!['Gemini','Cloudflare Workers AI'].includes(data.source))throw new Error('Workerを最新版に更新してください');
+   const text=data.text,source=data.source;
+   if(!button.isConnected)return;
+   trip.duration=chosen;trip.realAI={text,source,duration:chosen,created:new Date().toLocaleString('ja-JP')};renderAIPlan(output,text);status.textContent=source+'による提案（料金は参考値）';
+   if(showSaveButton && lastAutoTrip?.pref===trip.pref && lastAutoTrip?.city===trip.city && lastAutoTrip?.date===trip.date){rememberTrip(trip,false);displayTrip(trip,true,false);}
+  }catch(e){if(button.isConnected)status.textContent='生成失敗：'+(e.name==='AbortError'?'通信時間超過':e.message)+'。再試行してください。';}
+  finally{clearTimeout(timer);button.disabled=false;duration.disabled=false;}
+ };
+}
+
+restoreSession();
+for(const id of sessionFields){const el=document.getElementById(id);el.addEventListener('input',persistSession);el.addEventListener('change',persistSession);}
+document.getElementById('resetSession').addEventListener('click',()=>{
+ if(rouletteBusy){alert('抽選終了後にリセットしてください');return;}
+ if(!confirm('入力条件と前回の抽選結果をリセットしますか？ 訪問記録・保存済み旅行・画面モードは残ります。'))return;
+ ++currentTripRequest;lastAutoTrip=null;
+ try{localStorage.removeItem(sessionKey);}catch(e){alert('保存データを削除できませんでした');return;}
+ location.reload();
+});
+
+</script>
+<script>
+(function(){
+ const button=document.getElementById('themeToggle');
+ let theme='dark';
+ try{if(localStorage.getItem('aiTravelTheme')==='light')theme='light';}catch(e){}
+ function apply(){document.documentElement.dataset.theme=theme;button.textContent=theme==='dark'?'☀️ ライトモードに切替':'🌙 ダークモードに切替';button.setAttribute('aria-pressed',String(theme==='light'));}
+ button.addEventListener('click',()=>{theme=theme==='dark'?'light':'dark';apply();try{localStorage.setItem('aiTravelTheme',theme);}catch(e){}});
+ apply();
+})();
 </script>
 </body>
 </html>
